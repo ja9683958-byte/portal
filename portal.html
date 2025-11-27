@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Landing Page Generator — Video → Redirect</title>
+<style>
+  :root{--bg:#0f1720;--card:#0b1220;--accent:#06f;background:transparent}
+  body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;margin:0;background:linear-gradient(135deg,#071029 0%, #0a1624 100%);color:#e6eef8;min-height:100vh;display:flex;align-items:flex-start;justify-content:center;padding:28px}
+  .wrap{max-width:980px;width:100%;display:grid;grid-template-columns:1fr 420px;gap:18px}
+  header{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+  h1{font-size:18px;margin:0}
+  p.lead{margin:0;color:#a9bfd6;font-size:13px}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.02));padding:16px;border-radius:12px;border:1px solid rgba(255,255,255,0.03);box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+  label{display:block;font-size:13px;margin-bottom:6px;color:#bcd3f0}
+  input[type=text], input[type=number], textarea, select{
+    width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:rgba(255,255,255,0.01);color:#e6eef8;font-size:14px;box-sizing:border-box
+  }
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  button{background:#0ea5ff;border:none;padding:10px 12px;border-radius:10px;color:#012;cursor:pointer;font-weight:600}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:#cfe9ff}
+  small.note{display:block;color:#9fb2d8;margin-top:8px}
+  .preview{height:640px;overflow:hidden;border-radius:10px;padding:0;background:#000}
+  iframe.previewFrame{width:100%;height:100%;border:0;background:#000}
+  .generated-area{display:flex;flex-direction:column;gap:10px}
+  .hint{font-size:13px;color:#9bb6df}
+  @media (max-width:920px){
+    .wrap{grid-template-columns:1fr; padding-bottom:40px}
+    .preview{height:420px}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Landing Page Generator</h1>
+        <p class="lead">Paste a video URL and a redirect link — download a ready-to-deploy `index.html` for GitHub Pages.</p>
+      </div>
+      <div style="text-align:right"><small class="hint">Works offline — generates static HTML</small></div>
+    </header>
+
+    <!-- FORM -->
+    <section class="card">
+      <label>Video URL (MP4 / Imgur URL)</label>
+      <input id="videoUrl" type="text" placeholder="https://i.imgur.com/xxxxxxx.mp4" value="https://i.imgur.com/gJb5eeX.mp4">
+
+      <label style="margin-top:10px">Redirect URL (Ad link / Twitter / any)</label>
+      <input id="redirectUrl" type="text" placeholder="https://t.co/xxxxx" value="https://t.co/kIYC32jrRs">
+
+      <label style="margin-top:10px">Redirect Delay (seconds)</label>
+      <input id="delay" type="number" min="1" max="60" value="3">
+
+      <label style="margin-top:10px">Player UI</label>
+      <select id="playerUi">
+        <option value="controls">Show native video controls</option>
+        <option value="nocontrols" selected>Hide controls (clean fullscreen)</option>
+      </select>
+
+      <div class="controls" style="margin-top:12px">
+        <button id="generateBtn">Generate & Preview</button>
+        <button id="downloadBtn" class="ghost" disabled>Download index.html</button>
+        <button id="copyBtn" class="ghost" disabled>Copy HTML to Clipboard</button>
+      </div>
+
+      <small class="note">Tip: After downloading, upload the resulting <code>index.html</code> to a GitHub repo and enable GitHub Pages (branch `main` / folder `/`) to publish at <em>https://username.github.io/repo/</em>.</small>
+    </section>
+
+    <!-- PREVIEW + GENERATED -->
+    <aside class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <strong>Live preview</strong>
+        <small class="hint">Preview is sandboxed</small>
+      </div>
+
+      <div class="preview" style="margin-top:10px">
+        <iframe id="previewFrame" class="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+      </div>
+
+      <div class="generated-area" style="margin-top:12px">
+        <div style="font-size:13px;color:#9bb6df">Generated HTML size: <span id="sizeLabel">0</span> bytes</div>
+        <div style="display:flex;gap:8px;">
+          <button id="showSource" class="ghost" disabled>Show Source</button>
+          <button id="openInNew" class="ghost" disabled>Open Preview in New Tab</button>
+        </div>
+        <pre id="srcBox" style="display:none;white-space:pre-wrap;overflow:auto;max-height:200px;padding:10px;background:#061226;border-radius:8px;border:1px solid rgba(255,255,255,0.03);color:#bfe0ff"></pre>
+      </div>
+    </aside>
+  </div>
+
+<script>
+(() => {
+  const videoEl = document.getElementById('videoUrl');
+  const redirectEl = document.getElementById('redirectUrl');
+  const delayEl = document.getElementById('delay');
+  const playerUiEl = document.getElementById('playerUi');
+  const generateBtn = document.getElementById('generateBtn');
+  const previewFrame = document.getElementById('previewFrame');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const sizeLabel = document.getElementById('sizeLabel');
+  const showSource = document.getElementById('showSource');
+  const srcBox = document.getElementById('srcBox');
+  const openInNew = document.getElementById('openInNew');
+
+  // Landing page template — minimal, mobile-first, fullscreen player with redirect after N seconds
+  function buildLandingHTML(videoUrl, redirectUrl, delaySec, playerUi) {
+    // sanitize (simple)
+    const safeVideo = videoUrl.replace(/"/g, '&quot;');
+    const safeRedirect = redirectUrl.replace(/"/g, '&quot;');
+    const controlsAttr = (playerUi === 'controls') ? 'controls' : '';
+    // Template:
+    return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Landing</title>
+<style>
+  html,body{height:100%;margin:0;background:#000;overflow:hidden}
+  video{position:fixed;top:0;left:0;width:100%;height:100%;object-fit:cover;${controlsAttr? '':'pointer-events:none;'} }
+  /* when controls shown, allow interaction */
+  ${controlsAttr? 'video{pointer-events:auto;}':''}
+</style>
+</head>
+<body>
+<video id="v" autoplay playsinline muted ${controlsAttr}>
+  <source src="${safeVideo}" type="video/mp4">
+</video>
+<script>
+(function(){
+  var v = document.getElementById('v');
+  var redirected=false;
+  function startTimer() {
+    if (redirected) return;
+    redirected = true;
+    setTimeout(function(){ window.location.href = "${safeRedirect}"; }, ${Math.max(1, Math.floor(delaySec))} * 1000);
+  }
+  // try to start when playing
+  v.addEventListener('playing', startTimer);
+  // fallback: also start timer immediately if autoplay works
+  // (ensures redirect even if 'playing' didn't fire)
+  setTimeout(function(){
+    if(!redirected && !v.paused) startTimer();
+  }, 300);
+})();
+</script>
+</body>
+</html>`;
+  }
+
+  function updatePreview(html) {
+    const blob = new Blob([html], {type: 'text/html'});
+    const url = URL.createObjectURL(blob);
+    previewFrame.src = url;
+
+    // enable actions
+    downloadBtn.disabled = false;
+    copyBtn.disabled = false;
+    showSource.disabled = false;
+    openInNew.disabled = false;
+
+    // set size
+    sizeLabel.textContent = new Blob([html]).size;
+    // store url for download
+    downloadBtn.dataset.blobUrl = url;
+    openInNew.dataset.blobUrl = url;
+    copyBtn.dataset.html = html;
+    showSource.dataset.html = html;
+    srcBox.textContent = html;
+  }
+
+  generateBtn.addEventListener('click', () => {
+    const v = videoEl.value.trim();
+    const r = redirectEl.value.trim();
+    const d = parseInt(delayEl.value) || 3;
+    const ui = playerUiEl.value;
+    if (!v) { alert('Please enter a video URL'); return; }
+    if (!r) { alert('Please enter a redirect URL'); return; }
+
+    const html = buildLandingHTML(v, r, d, ui);
+    updatePreview(html);
+    srcBox.style.display = 'none';
+    showSource.textContent = 'Show Source';
+  });
+
+  downloadBtn.addEventListener('click', () => {
+    const html = copyBtn.dataset.html;
+    if (!html) return;
+    const blob = new Blob([html], {type:'text/html'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'index.html';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+
+  copyBtn.addEventListener('click', async () => {
+    const html = copyBtn.dataset.html;
+    if (!html) return;
+    try {
+      await navigator.clipboard.writeText(html);
+      copyBtn.textContent = 'Copied!';
+      setTimeout(()=> copyBtn.textContent='Copy HTML to Clipboard',1200);
+    } catch (e) {
+      alert('Copy failed — download instead.');
+    }
+  });
+
+  showSource.addEventListener('click', () => {
+    if (srcBox.style.display === 'none') {
+      srcBox.style.display = 'block';
+      showSource.textContent = 'Hide Source';
+    } else {
+      srcBox.style.display = 'none';
+      showSource.textContent = 'Show Source';
+    }
+  });
+
+  openInNew.addEventListener('click', () => {
+    const url = openInNew.dataset.blobUrl;
+    if (!url) return;
+    window.open(url, '_blank');
+  });
+
+  // auto-generate initial preview with default values
+  generateBtn.click();
+})();
+</script>
+</body>
+</html>
